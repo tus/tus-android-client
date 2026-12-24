@@ -10,6 +10,9 @@ android {
     defaultConfig {
         minSdkVersion 14
         targetSdk 33
+        aarMetadata {
+            minCompileSdk = 1
+        }
     }
     buildTypes {
         release {
@@ -22,6 +25,8 @@ android {
         targetCompatibility JavaVersion.VERSION_11
     }
     namespace 'io.tus.android.client'
+    // This library has no Kotlin code, so do not add a dependency on kotlin-stdlib.
+    enableKotlin = false
     publishing {
         singleVariant('release') {
             withSourcesJar()
@@ -36,7 +41,7 @@ version=config.version
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation 'io.tus.java.client:tus-java-client:0.5.1'
+    implementation 'io.tus.java.client:tus-java-client:0.5.2'
     testImplementation 'org.robolectric:robolectric:4.18.1'
     testImplementation 'junit:junit:4.13.2'
 }
@@ -82,10 +87,6 @@ publishing {
                 artifactId 'tus-android-client'
                 description project.getDescription()
                 version project.getVersion()
-
-                artifact (project.layout.buildDirectory.dir('outputs/aar/tus-android-client-release.aar')) {
-                    builtBy assemble
-                }
 
                 pom.withXml {
                     def root = asNode()
