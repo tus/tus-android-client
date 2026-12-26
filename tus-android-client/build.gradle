@@ -41,7 +41,7 @@ version=config.version
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation 'io.tus.java.client:tus-java-client:0.5.3'
+    implementation 'io.tus.java.client:tus-java-client:0.6.0'
     testImplementation 'org.robolectric:robolectric:4.18.1'
     testImplementation 'junit:junit:4.13.2'
 }
