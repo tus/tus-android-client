@@ -24,9 +24,9 @@ public class TusAndroidUpload extends TusUpload {
      * InputStream, size, fingerprint and filename will be automatically set.
      * The fingerprint consists of the URI, the size and, if the content provider offers it, the
      * modification time, so an upload is not resumed if the modification time has changed since. Use
-     * {@link #setFingerprint(String)} if you can identify the content better, or if the modification
-     * time can change although the content does not, for example because it is exported again before
-     * each attempt.
+     * setFingerprint() if you can identify the content better, or if the modification time can
+     * change although the content does not, for example because it is exported again before each
+     * attempt.
      *
      * @param uri The content:// URI whose content should be later uploaded.
      * @param context Context used for accessing the content.
