@@ -84,7 +84,7 @@ The JARs can be downloaded manually from our [Maven Central Repo](https://centra
 **Gradle:**
 
 ```groovy
-compile 'io.tus.android.client:tus-android-client:0.2.0'
+compile 'io.tus.android.client:tus-android-client:0.2.1'
 ```
 
 **Maven:**
@@ -93,7 +93,7 @@ compile 'io.tus.android.client:tus-android-client:0.2.0'
 <dependency>
   <groupId>io.tus.android.client</groupId>
   <artifactId>tus-android-client</artifactId>
-  <version>0.2.0</version>
+  <version>0.2.1</version>
 </dependency>
 ```
 
