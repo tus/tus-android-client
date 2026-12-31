@@ -167,7 +167,7 @@ public class MainActivity extends AppCompatActivity {
                 // Upload file in 1MiB chunks
                 uploader.setChunkSize(1024 * 1024);
 
-                while (!isCancelled() && uploader.uploadChunk() > 0) {
+                while (!isCancelled() && uploader.uploadChunk() > -1) {
                     uploadedBytes = uploader.getOffset();
                     publishProgress(uploadedBytes, totalBytes);
                 }
