@@ -171,6 +171,16 @@ public class TusAndroidUploadTest {
     }
 
     @Test
+    public void shouldRejectFileUris() {
+        try {
+            new TusAndroidUpload(Uri.fromFile(provider.file), RuntimeEnvironment.getApplication());
+            fail("expected FileNotFoundException");
+        } catch(FileNotFoundException expected) {
+            assertTrue(expected.getMessage().contains("content://"));
+        }
+    }
+
+    @Test
     public void shouldCloseResourcesWhenOpenInputStreamFails() {
         provider.failOnSecondOpenFile = true;
         try {
@@ -218,7 +228,7 @@ public class TusAndroidUploadTest {
 
     @Test
     public void shouldOmitFiletypeWhenMimeTypeDoesNotDescribeTheContent() throws Exception {
-        for(String type : new String[]{"vnd.android.cursor.item/download", "vnd.android.cursor.dir/image", "*/*", "image/*"}) {
+        for(String type : new String[]{"vnd.android.cursor.item/download", "vnd.android.cursor.dir/image", "*/*", "image/*", "text/*; charset=utf-8"}) {
             provider.mimeType = type;
             assertUploadWithoutFiletype();
         }

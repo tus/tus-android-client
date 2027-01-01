@@ -35,6 +35,12 @@ public class TusAndroidUpload extends TusUpload {
      * @throws FileNotFoundException Thrown if the content cannot be found.
      */
     public TusAndroidUpload(Uri uri, Context context) throws FileNotFoundException {
+        // Other apps can send a file:// URI of a private file of this app, for example to a share
+        // target, so never upload one. Apps can use TusUpload(File) for their own files.
+        if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            throw new FileNotFoundException("only content:// URIs are supported, use TusUpload(File) for files");
+        }
+
         ContentResolver resolver = context.getContentResolver();
 
         // Read this before opening the content. If it is replaced in between, the next attempt sees
@@ -100,7 +106,7 @@ public class TusAndroidUpload extends TusUpload {
     private static String getMimeType(ContentResolver resolver, Uri uri) {
         try {
             String mimeType = resolver.getType(uri);
-            if(mimeType == null || mimeType.isEmpty() || mimeType.endsWith("/*")
+            if(mimeType == null || mimeType.isEmpty() || mimeType.contains("/*")
                     || mimeType.startsWith("vnd.android.cursor.")) {
                 return null;
             }
