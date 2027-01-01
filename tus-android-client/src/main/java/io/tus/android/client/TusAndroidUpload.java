@@ -13,6 +13,7 @@ import android.util.Log;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -21,7 +22,8 @@ import io.tus.java.client.TusUpload;
 public class TusAndroidUpload extends TusUpload {
     /**
      * Create a new TusUpload object for the content behind the supplied URI. The corresponding
-     * InputStream, size, fingerprint and filename will be automatically set.
+     * InputStream, size and fingerprint will be automatically set. The filename and filetype
+     * metadata will also be set if the content provider offers a display name or MIME type.
      * The fingerprint consists of the URI, the size and, if the content provider offers it, the
      * modification time, so an upload is not resumed if the modification time has changed since. Use
      * setFingerprint() if you can identify the content better, or if the modification time can
@@ -33,15 +35,13 @@ public class TusAndroidUpload extends TusUpload {
      * @throws FileNotFoundException Thrown if the content cannot be found.
      */
     public TusAndroidUpload(Uri uri, Context context) throws FileNotFoundException {
-        ContentResolver resolver = context.getContentResolver();
-        Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.SIZE, OpenableColumns.DISPLAY_NAME}, null, null, null);
-        if(cursor == null) {
-            throw new FileNotFoundException();
+        // Other apps can send a file:// URI of a private file of this app, for example to a share
+        // target, so never upload one. Apps can use TusUpload(File) for their own files.
+        if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            throw new FileNotFoundException("only content:// URIs are supported, use TusUpload(File) for files");
         }
 
-        int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-        cursor.moveToFirst();
-        String name = cursor.getString(nameIndex);
+        ContentResolver resolver = context.getContentResolver();
 
         // Read this before opening the content. If it is replaced in between, the next attempt sees
         // another modification time and starts over, instead of resuming with the new content.
@@ -58,15 +58,27 @@ public class TusAndroidUpload extends TusUpload {
         if(fd == null) {
             throw new FileNotFoundException();
         }
-        long size = fd.getStatSize();
+        long size;
         try {
-            fd.close();
-        } catch (IOException e) {
-            Log.e("TusAndroidUpload", "unable to close ParcelFileDescriptor", e);
+            size = fd.getStatSize();
+        } finally {
+            try {
+                fd.close();
+            } catch (IOException e) {
+                Log.e("TusAndroidUpload", "unable to close ParcelFileDescriptor", e);
+            }
+        }
+
+        String name = getDisplayName(resolver, uri);
+        String mimeType = getMimeType(resolver, uri);
+
+        InputStream inputStream = resolver.openInputStream(uri);
+        if(inputStream == null) {
+            throw new FileNotFoundException();
         }
 
         setSize(size);
-        setInputStream(resolver.openInputStream(uri));
+        setInputStream(inputStream);
 
         String fingerprint = String.format("%s-%d", uri.toString(), size);
         if(lastModified > 0) {
@@ -75,10 +87,62 @@ public class TusAndroidUpload extends TusUpload {
         setFingerprint(fingerprint);
 
         Map<String, String> metadata = new HashMap<>();
-        metadata.put("filename", name);
+        if(name != null && !name.isEmpty()) {
+            metadata.put("filename", name);
+        }
+        if(mimeType != null) {
+            metadata.put("filetype", mimeType);
+        }
         setMetadata(metadata);
+    }
 
-        cursor.close();
+    /**
+     * Get the MIME type of the content, if its provider offers one. Types which do not describe the
+     * content itself are ignored: the types of database rows, which for example the download
+     * provider returns if it does not know the type of a file, and ranges such as image/*.
+     *
+     * @return The MIME type or null if it is unknown.
+     */
+    private static String getMimeType(ContentResolver resolver, Uri uri) {
+        try {
+            String mimeType = resolver.getType(uri);
+            if(mimeType == null || mimeType.isEmpty() || mimeType.contains("/*")
+                    || mimeType.startsWith("vnd.android.cursor.")) {
+                return null;
+            }
+            return mimeType;
+        } catch(RuntimeException e) {
+            Log.w("TusAndroidUpload", "unable to query MIME type", e);
+            return null;
+        }
+    }
+
+    /**
+     * Get the display name of the content, if its provider offers one.
+     *
+     * @return The display name or null if it is unknown.
+     */
+    private static String getDisplayName(ContentResolver resolver, Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if(cursor == null || !cursor.moveToFirst()) {
+                return null;
+            }
+
+            int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+            if(nameIndex == -1 || cursor.isNull(nameIndex)) {
+                return null;
+            }
+            return cursor.getString(nameIndex);
+        } catch(RuntimeException e) {
+            Log.w("TusAndroidUpload", "unable to query display name", e);
+            return null;
+        } finally {
+            if(cursor != null) {
+                cursor.close();
+            }
+        }
     }
 
     /**
