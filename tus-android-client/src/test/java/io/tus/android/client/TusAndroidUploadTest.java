@@ -2,6 +2,7 @@ package io.tus.android.client;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
@@ -195,6 +196,76 @@ public class TusAndroidUploadTest {
     }
 
     @Test
+    public void shouldUploadPartOfFileWithAssetFileDescriptor() throws Exception {
+        try(FileOutputStream output = new FileOutputStream(provider.file)) {
+            output.write("prefix-hello-suffix".getBytes("UTF-8"));
+        }
+        provider.assetStartOffset = 7;
+        provider.assetLength = 5;
+
+        TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertEquals(5, upload.getSize());
+            assertEquals(FINGERPRINT_WITHOUT_TIME, upload.getFingerprint());
+
+            byte[] content = new byte[10];
+            assertEquals(5, upload.getInputStream().read(content));
+            assertEquals("hello", new String(content, 0, 5, "UTF-8"));
+            assertEquals(-1, upload.getInputStream().read(content));
+        } finally {
+            upload.getInputStream().close();
+        }
+    }
+
+    @Test
+    public void shouldUploadWholeFileWithDeclaredLength() throws Exception {
+        provider.assetStartOffset = 0;
+        provider.assetLength = 5;
+
+        TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertEquals(5, upload.getSize());
+            assertEquals(FINGERPRINT_WITHOUT_TIME, upload.getFingerprint());
+
+            byte[] content = new byte[10];
+            assertEquals(5, upload.getInputStream().read(content));
+            assertEquals("hello", new String(content, 0, 5, "UTF-8"));
+            assertEquals(-1, upload.getInputStream().read(content));
+        } finally {
+            upload.getInputStream().close();
+        }
+    }
+
+    @Test
+    public void shouldUploadEmptyFileAndEmptySubFile() throws Exception {
+        try(FileOutputStream output = new FileOutputStream(provider.file)) {
+            // Empty file
+        }
+        TusAndroidUpload emptyWhole = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertEquals(0, emptyWhole.getSize());
+            assertEquals(URI + "-0", emptyWhole.getFingerprint());
+            assertEquals(-1, emptyWhole.getInputStream().read());
+        } finally {
+            emptyWhole.getInputStream().close();
+        }
+
+        try(FileOutputStream output = new FileOutputStream(provider.file)) {
+            output.write("hello".getBytes("UTF-8"));
+        }
+        provider.assetStartOffset = 2;
+        provider.assetLength = 0;
+        TusAndroidUpload emptySubFile = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertEquals(0, emptySubFile.getSize());
+            assertEquals(URI + "-0", emptySubFile.getFingerprint());
+            assertEquals(-1, emptySubFile.getInputStream().read());
+        } finally {
+            emptySubFile.getInputStream().close();
+        }
+    }
+
+    @Test
     public void shouldIncludeMimeTypeAsFiletype() throws Exception {
         TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
         try {
@@ -323,6 +394,8 @@ public class TusAndroidUploadTest {
         private RuntimeException openFileException;
         private boolean openFileReturnsNull;
         private boolean failOnSecondOpenFile;
+        private long assetStartOffset;
+        private long assetLength = AssetFileDescriptor.UNKNOWN_LENGTH;
         private int openFileCalls;
         private final List<Cursor> openedCursors = new ArrayList<>();
         private final List<TrackingParcelFileDescriptor> openedDescriptors = new ArrayList<>();
@@ -374,6 +447,15 @@ public class TusAndroidUploadTest {
             }
             openedCursors.add(cursor);
             return cursor;
+        }
+
+        @Override
+        public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws FileNotFoundException {
+            if(assetLength != AssetFileDescriptor.UNKNOWN_LENGTH) {
+                ParcelFileDescriptor fd = openFile(uri, mode);
+                return fd == null ? null : new AssetFileDescriptor(fd, assetStartOffset, assetLength);
+            }
+            return super.openAssetFile(uri, mode);
         }
 
         @Override

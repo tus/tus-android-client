@@ -3,9 +3,9 @@ package io.tus.android.client;
 import android.annotation.SuppressLint;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
@@ -29,6 +29,9 @@ public class TusAndroidUpload extends TusUpload {
      * setFingerprint() if you can identify the content better, or if the modification time can
      * change although the content does not, for example because it is exported again before each
      * attempt.
+     * If the provider does not know the size, for example because it creates the content while it is
+     * read, getSize() is -1. Call setSize() with the right size before the upload starts, or the
+     * server refuses it.
      *
      * @param uri The content:// URI whose content should be later uploaded.
      * @param context Context used for accessing the content.
@@ -51,21 +54,22 @@ public class TusAndroidUpload extends TusUpload {
         // even though the InputStream reads the correct length. This discrepancy
         // causes mismatching upload offsets when the upload should be finished.
         // Using the stat size from a file descriptor seems to always report the
-        // correct filesize.
+        // correct filesize. AssetFileDescriptor#getLength() returns it, unless the
+        // content is only a part of a file and the provider declares its length.
         // See https://github.com/tus/tus-android-client/issues/25
         // See https://stackoverflow.com/questions/21882322/how-to-correctly-get-the-file-size-of-an-android-net-uri
-        ParcelFileDescriptor fd = resolver.openFileDescriptor(uri, "r");
+        AssetFileDescriptor fd = resolver.openAssetFileDescriptor(uri, "r");
         if(fd == null) {
             throw new FileNotFoundException();
         }
         long size;
         try {
-            size = fd.getStatSize();
+            size = fd.getLength();
         } finally {
             try {
                 fd.close();
             } catch (IOException e) {
-                Log.e("TusAndroidUpload", "unable to close ParcelFileDescriptor", e);
+                Log.e("TusAndroidUpload", "unable to close AssetFileDescriptor", e);
             }
         }
 
