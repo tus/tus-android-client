@@ -23,6 +23,7 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -45,6 +46,7 @@ public class TusAndroidUploadTest {
         provider = Robolectric.setupContentProvider(TestProvider.class, URI.getAuthority());
         provider.file = folder.newFile("hello.txt");
         provider.displayName = provider.file.getName();
+        provider.mimeType = "text/plain";
         try(FileOutputStream output = new FileOutputStream(provider.file)) {
             output.write("hello".getBytes("UTF-8"));
         }
@@ -179,12 +181,80 @@ public class TusAndroidUploadTest {
         }
     }
 
+    @Test
+    public void shouldIncludeMimeTypeAsFiletype() throws Exception {
+        TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertEquals("hello.txt", upload.getMetadata().get("filename"));
+            assertEquals("text/plain", upload.getMetadata().get("filetype"));
+            assertTrue(upload.getEncodedMetadata().contains("filetype dGV4dC9wbGFpbg=="));
+            assertEquals(FINGERPRINT_WITHOUT_TIME, upload.getFingerprint());
+        } finally {
+            upload.getInputStream().close();
+        }
+    }
+
+    @Test
+    public void shouldOmitFiletypeWhenMimeTypeIsNullOrEmpty() throws Exception {
+        provider.mimeType = null;
+        assertUploadWithoutFiletype();
+
+        provider.mimeType = "";
+        assertUploadWithoutFiletype();
+
+        provider.displayName = null;
+        provider.mimeType = null;
+        TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertTrue(upload.getMetadata().isEmpty());
+            assertEquals("", upload.getEncodedMetadata());
+        } finally {
+            upload.getInputStream().close();
+        }
+    }
+
+    @Test
+    public void shouldOmitFiletypeWhenGetTypeThrows() throws Exception {
+        provider.getTypeException = new IllegalArgumentException("unsupported URI");
+        assertUploadWithoutFiletype();
+
+        provider.getTypeException = new SecurityException("cannot query type");
+        assertUploadWithoutFiletype();
+    }
+
+    @Test
+    public void shouldReplaceMetadataWhenSetMetadataIsCalledAfterwards() throws Exception {
+        TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertEquals("text/plain", upload.getMetadata().get("filetype"));
+            upload.setMetadata(Collections.singletonMap("custom", "value"));
+            assertEquals(Collections.singletonMap("custom", "value"), upload.getMetadata());
+            assertFalse(upload.getMetadata().containsKey("filetype"));
+            assertFalse(upload.getMetadata().containsKey("filename"));
+        } finally {
+            upload.getInputStream().close();
+        }
+    }
+
+    private void assertUploadWithoutFiletype() throws Exception {
+        TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        try {
+            assertEquals(5, upload.getSize());
+            assertEquals(FINGERPRINT_WITHOUT_TIME, upload.getFingerprint());
+            assertEquals("hello.txt", upload.getMetadata().get("filename"));
+            assertFalse(upload.getMetadata().containsKey("filetype"));
+            assertEquals("filename aGVsbG8udHh0", upload.getEncodedMetadata());
+        } finally {
+            upload.getInputStream().close();
+        }
+    }
+
     private void assertUploadWithoutFilename() throws Exception {
         TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
         try {
             assertEquals(5, upload.getSize());
             assertEquals(FINGERPRINT_WITHOUT_TIME, upload.getFingerprint());
-            assertEquals("", upload.getEncodedMetadata());
+            assertEquals("filetype dGV4dC9wbGFpbg==", upload.getEncodedMetadata());
             assertFalse(upload.getMetadata().containsKey("filename"));
         } finally {
             upload.getInputStream().close();
@@ -208,6 +278,7 @@ public class TusAndroidUploadTest {
     public static class TestProvider extends ContentProvider {
         private File file;
         private String displayName;
+        private String mimeType;
         private String extraColumn;
         private Long extraValue;
         private boolean failWithoutProjection;
@@ -215,6 +286,7 @@ public class TusAndroidUploadTest {
         private boolean emptyCursor;
         private boolean omitDisplayNameColumn;
         private RuntimeException queryException;
+        private RuntimeException getTypeException;
         private RuntimeException openFileException;
         private boolean openFileReturnsNull;
         private boolean failOnSecondOpenFile;
@@ -296,7 +368,10 @@ public class TusAndroidUploadTest {
 
         @Override
         public String getType(Uri uri) {
-            return "text/plain";
+            if(getTypeException != null) {
+                throw getTypeException;
+            }
+            return mimeType;
         }
 
         @Override

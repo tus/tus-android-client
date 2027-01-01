@@ -22,8 +22,8 @@ import io.tus.java.client.TusUpload;
 public class TusAndroidUpload extends TusUpload {
     /**
      * Create a new TusUpload object for the content behind the supplied URI. The corresponding
-     * InputStream, size and fingerprint will be automatically set, and the filename metadata will
-     * be set if the content provider offers a display name.
+     * InputStream, size and fingerprint will be automatically set. The filename and filetype
+     * metadata will also be set if the content provider offers a display name or MIME type.
      * The fingerprint consists of the URI, the size and, if the content provider offers it, the
      * modification time, so an upload is not resumed if the modification time has changed since. Use
      * setFingerprint() if you can identify the content better, or if the modification time can
@@ -64,6 +64,7 @@ public class TusAndroidUpload extends TusUpload {
         }
 
         String name = getDisplayName(resolver, uri);
+        String mimeType = getMimeType(resolver, uri);
 
         InputStream inputStream = resolver.openInputStream(uri);
         if(inputStream == null) {
@@ -83,7 +84,24 @@ public class TusAndroidUpload extends TusUpload {
         if(name != null && !name.isEmpty()) {
             metadata.put("filename", name);
         }
+        if(mimeType != null && !mimeType.isEmpty()) {
+            metadata.put("filetype", mimeType);
+        }
         setMetadata(metadata);
+    }
+
+    /**
+     * Get the MIME type of the content, if its provider offers one.
+     *
+     * @return The MIME type or null if it is unknown.
+     */
+    private static String getMimeType(ContentResolver resolver, Uri uri) {
+        try {
+            return resolver.getType(uri);
+        } catch(RuntimeException e) {
+            Log.w("TusAndroidUpload", "unable to query MIME type", e);
+            return null;
+        }
     }
 
     /**
