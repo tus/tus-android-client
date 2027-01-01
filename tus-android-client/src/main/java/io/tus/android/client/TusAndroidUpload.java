@@ -13,6 +13,7 @@ import android.util.Log;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -21,7 +22,8 @@ import io.tus.java.client.TusUpload;
 public class TusAndroidUpload extends TusUpload {
     /**
      * Create a new TusUpload object for the content behind the supplied URI. The corresponding
-     * InputStream, size, fingerprint and filename will be automatically set.
+     * InputStream, size and fingerprint will be automatically set, and the filename metadata will
+     * be set if the content provider offers a display name.
      * The fingerprint consists of the URI, the size and, if the content provider offers it, the
      * modification time, so an upload is not resumed if the modification time has changed since. Use
      * setFingerprint() if you can identify the content better, or if the modification time can
@@ -34,14 +36,6 @@ public class TusAndroidUpload extends TusUpload {
      */
     public TusAndroidUpload(Uri uri, Context context) throws FileNotFoundException {
         ContentResolver resolver = context.getContentResolver();
-        Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.SIZE, OpenableColumns.DISPLAY_NAME}, null, null, null);
-        if(cursor == null) {
-            throw new FileNotFoundException();
-        }
-
-        int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-        cursor.moveToFirst();
-        String name = cursor.getString(nameIndex);
 
         // Read this before opening the content. If it is replaced in between, the next attempt sees
         // another modification time and starts over, instead of resuming with the new content.
@@ -58,15 +52,26 @@ public class TusAndroidUpload extends TusUpload {
         if(fd == null) {
             throw new FileNotFoundException();
         }
-        long size = fd.getStatSize();
+        long size;
         try {
-            fd.close();
-        } catch (IOException e) {
-            Log.e("TusAndroidUpload", "unable to close ParcelFileDescriptor", e);
+            size = fd.getStatSize();
+        } finally {
+            try {
+                fd.close();
+            } catch (IOException e) {
+                Log.e("TusAndroidUpload", "unable to close ParcelFileDescriptor", e);
+            }
+        }
+
+        String name = getDisplayName(resolver, uri);
+
+        InputStream inputStream = resolver.openInputStream(uri);
+        if(inputStream == null) {
+            throw new FileNotFoundException();
         }
 
         setSize(size);
-        setInputStream(resolver.openInputStream(uri));
+        setInputStream(inputStream);
 
         String fingerprint = String.format("%s-%d", uri.toString(), size);
         if(lastModified > 0) {
@@ -75,10 +80,38 @@ public class TusAndroidUpload extends TusUpload {
         setFingerprint(fingerprint);
 
         Map<String, String> metadata = new HashMap<>();
-        metadata.put("filename", name);
+        if(name != null && !name.isEmpty()) {
+            metadata.put("filename", name);
+        }
         setMetadata(metadata);
+    }
 
-        cursor.close();
+    /**
+     * Get the display name of the content, if its provider offers one.
+     *
+     * @return The display name or null if it is unknown.
+     */
+    private static String getDisplayName(ContentResolver resolver, Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if(cursor == null || !cursor.moveToFirst()) {
+                return null;
+            }
+
+            int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+            if(nameIndex == -1 || cursor.isNull(nameIndex)) {
+                return null;
+            }
+            return cursor.getString(nameIndex);
+        } catch(RuntimeException e) {
+            Log.w("TusAndroidUpload", "unable to query display name", e);
+            return null;
+        } finally {
+            if(cursor != null) {
+                cursor.close();
+            }
+        }
     }
 
     /**
