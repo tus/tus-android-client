@@ -138,13 +138,13 @@ public class TusAndroidUploadTest {
 
     @Test
     public void shouldNotHideSecurityExceptionWhenContentCannotBeOpened() throws Exception {
-        provider.queryException = new SecurityException("no access");
-        provider.openFileException = new SecurityException("no access");
+        provider.queryException = new SecurityException("cannot query metadata");
+        provider.openFileException = new SecurityException("cannot open content");
         try {
             new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
             fail("expected SecurityException");
         } catch(SecurityException expected) {
-            assertEquals("no access", expected.getMessage());
+            assertEquals("cannot open content", expected.getMessage());
         }
     }
 
@@ -177,7 +177,10 @@ public class TusAndroidUploadTest {
             new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
             fail("expected FileNotFoundException");
         } catch(FileNotFoundException expected) {
-            // Expected; tearDown verifies the cursor and first ParcelFileDescriptor were closed.
+            // tearDown verifies the cursor and first ParcelFileDescriptor were closed.
+            assertEquals("content disappeared", expected.getMessage());
+            assertEquals(2, provider.openFileCalls);
+            assertEquals(1, provider.openedDescriptors.size());
         }
     }
 
@@ -211,6 +214,22 @@ public class TusAndroidUploadTest {
         } finally {
             upload.getInputStream().close();
         }
+    }
+
+    @Test
+    public void shouldOmitFiletypeWhenMimeTypeDoesNotDescribeTheContent() throws Exception {
+        for(String type : new String[]{"vnd.android.cursor.item/download", "vnd.android.cursor.dir/image", "*/*", "image/*"}) {
+            provider.mimeType = type;
+            assertUploadWithoutFiletype();
+        }
+    }
+
+    @Test
+    public void shouldKeepParametersOfMimeType() throws Exception {
+        provider.mimeType = "text/plain; name*=UTF-8''hello.txt";
+        TusAndroidUpload upload = new TusAndroidUpload(URI, RuntimeEnvironment.getApplication());
+        upload.getInputStream().close();
+        assertEquals(provider.mimeType, upload.getMetadata().get("filetype"));
     }
 
     @Test
@@ -256,6 +275,10 @@ public class TusAndroidUploadTest {
             assertEquals(FINGERPRINT_WITHOUT_TIME, upload.getFingerprint());
             assertEquals("filetype dGV4dC9wbGFpbg==", upload.getEncodedMetadata());
             assertFalse(upload.getMetadata().containsKey("filename"));
+
+            byte[] content = new byte[10];
+            assertEquals(5, upload.getInputStream().read(content));
+            assertEquals("hello", new String(content, 0, 5, "UTF-8"));
         } finally {
             upload.getInputStream().close();
         }

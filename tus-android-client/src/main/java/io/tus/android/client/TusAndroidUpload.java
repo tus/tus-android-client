@@ -84,20 +84,27 @@ public class TusAndroidUpload extends TusUpload {
         if(name != null && !name.isEmpty()) {
             metadata.put("filename", name);
         }
-        if(mimeType != null && !mimeType.isEmpty()) {
+        if(mimeType != null) {
             metadata.put("filetype", mimeType);
         }
         setMetadata(metadata);
     }
 
     /**
-     * Get the MIME type of the content, if its provider offers one.
+     * Get the MIME type of the content, if its provider offers one. Types which do not describe the
+     * content itself are ignored: the types of database rows, which for example the download
+     * provider returns if it does not know the type of a file, and ranges such as image/*.
      *
      * @return The MIME type or null if it is unknown.
      */
     private static String getMimeType(ContentResolver resolver, Uri uri) {
         try {
-            return resolver.getType(uri);
+            String mimeType = resolver.getType(uri);
+            if(mimeType == null || mimeType.isEmpty() || mimeType.endsWith("/*")
+                    || mimeType.startsWith("vnd.android.cursor.")) {
+                return null;
+            }
+            return mimeType;
         } catch(RuntimeException e) {
             Log.w("TusAndroidUpload", "unable to query MIME type", e);
             return null;
